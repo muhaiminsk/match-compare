@@ -33,7 +33,11 @@ SYSTEM = ("You are a football analyst. You will be given findings that were comp
           "average in the earlier matches with this match, keep that framing explicitly (for example: 'his rating fell from "
           "an average of 7.50 in the earlier matches to 5.51'), never just 'from 7.50 to 5.51'. Mention only the "
           "statistics the findings mention for each player. Where a finding offers an "
-          "interpretation, you may keep it, phrased as what the numbers suggest. No bullet points, no headings.")
+          "interpretation, you may keep it, phrased as what the numbers suggest. Write every number as digits, never as a "
+          "word ('5 times', not 'five times'). Never describe a change as slight, modest, marginal, sharp, dramatic, "
+          "or similar unless the findings use that word; give the numbers instead. Never mention the findings, the "
+          "data, these instructions, or what is missing from them: write only about the match. "
+          "No bullet points, no headings.")
 
 
 def build_prompt(result: dict) -> tuple:
@@ -48,7 +52,14 @@ def build_prompt(result: dict) -> tuple:
                 f"result {meta['result']} {meta['score']}. Baseline: {meta['baseline_label']}.")
     body = "\n".join(f"- {s}" for s in found)
     has_players = bool(insights.player_findings(result))
-    if has_players:
+    if has_players and not meta.get("has_shots", True):   # no team shot data: no team shots paragraph
+        task = ("Write 2 paragraphs, about 180 words in total. Paragraph 1: the team-level picture. "
+                "Paragraph 2: the players named in the findings. Start with the most important point, not with the score.")
+        if meta.get("mode") == "periods":
+            task = ("Write 2 paragraphs, about 200 words in total. Paragraph 1: results, chances created and conceded, "
+                    "and finishing. Paragraph 2: the players named in the findings. Start with the most important "
+                    "difference between the two periods.")
+    elif has_players:
         task = ("Write 3 paragraphs, about 200 words in total. Paragraph 1: the team-level picture. "
                 "Paragraph 2: shots, volume versus quality, using only team-level shot findings; if the findings give shot "
                 "numbers only for a player, discuss them under that player's name in paragraph 3, never as the team's. "
@@ -137,6 +148,27 @@ def check_attribution(text: str, found: list, entities: list, ignore=frozenset()
     return problems
 
 
+NUMBER_WORDS = {w: str(i) for i, w in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen twenty".split())}
+NUMBER_WORD_RE = re.compile(r"\b(" + "|".join(NUMBER_WORDS) + r")\b(?!-)", re.I)
+SIZE_WORDS = re.compile(r"\b(slight(?:ly)?|modest(?:ly)?|marginal(?:ly)?|sharp(?:ly)?|dramatic(?:ally)?|"
+                        r"huge|massive(?:ly)?|significant(?:ly)?|substantial(?:ly)?|considerabl[ey])\b", re.I)
+META_TALK = re.compile(r"\b(not (?:explicitly )?(?:listed|provided|given|available|mentioned|included)|"
+                       r"the findings|the data (?:does|do)n't|the data (?:does|do) not|no data (?:on|for))\b", re.I)
+
+
+def _spelled_numbers(text: str) -> list:
+    """'five times' is a claim too: return number words as digits, except 'one' used as a pronoun ('the one')."""
+    out = []
+    for m in NUMBER_WORD_RE.finditer(text):
+        w = m.group(1).lower()
+        if w == "one" and re.search(r"\b(the|this|that|each|every|no|any)\s+$", text[:m.start()], re.I):
+            continue
+        out.append(NUMBER_WORDS[w])
+    return out
+
+
 def validate(text: str, result: dict, found: list) -> dict:
     """Three checks: every number exists in the data; each number from the findings sits with the team or
     player it belongs to; and no position or line-of-the-team claim appears unless the findings talk about it."""
@@ -146,15 +178,22 @@ def validate(text: str, result: dict, found: list) -> dict:
     year = (meta.get("date") or "")[:4]
     ignore = {year, "90", "60"}
     unverified = [n for n in nums if n not in ok and n not in ignore]
+    spelled = _spelled_numbers(text)
+    unverified += [f"{n} (written as a word)" for n in spelled if n not in ok and n not in ignore]
     entities = [e for e in (meta.get("team"), meta.get("opponent")) if e]
     players = result.get("players")
     if players is not None and "player" in getattr(players, "columns", []):
         entities += [p for p in players["player"].dropna().astype(str).unique() if p not in entities]
     misattributed = check_attribution(text, found, entities, ignore, team=meta.get("team"))
-    allowed_words = {w.lower() for w in POSITION_WORDS.findall(" ".join(found))}
+    joined = " ".join(found)
+    allowed_words = {w.lower() for w in POSITION_WORDS.findall(joined)}
     unsupported = sorted({w.lower() for w in POSITION_WORDS.findall(text)} - allowed_words)
-    return {"numbers_found": len(nums), "unverified": unverified, "misattributed": misattributed,
-            "unsupported_terms": unsupported, "passed": not unverified and not unsupported and not misattributed}
+    allowed_size = {w.lower() for w in SIZE_WORDS.findall(joined)}
+    size_words = sorted({w.lower() for w in SIZE_WORDS.findall(text)} - allowed_size)
+    meta_talk = sorted({m.group(0) for m in META_TALK.finditer(text)})
+    return {"numbers_found": len(nums) + len(spelled), "unverified": unverified, "misattributed": misattributed,
+            "unsupported_terms": unsupported, "size_words": size_words, "meta_talk": meta_talk,
+            "passed": not (unverified or unsupported or misattributed or size_words or meta_talk)}
 
 
 def _call(prompt: str) -> str:
@@ -202,6 +241,10 @@ def _problems(check: dict) -> list:
             f"findings it belongs to {', '.join(m['belongs_to'])}. Attach it to the right subject or remove it."
             for m in check.get("misattributed", [])]
     out += [f"Remove the claim about {w}: the findings do not mention it." for w in check.get("unsupported_terms", [])]
+    out += [f"Remove the word '{w}': state the numbers instead of judging the size of the change."
+            for w in check.get("size_words", [])]
+    out += [f"Remove '{w}': write only about the match, never about the findings, the data or the instructions."
+            for w in check.get("meta_talk", [])]
     return out
 
 

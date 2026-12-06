@@ -343,6 +343,10 @@ if want_llm and os.environ["LLM_BACKEND"] != "none":
             for m in chk.get("misattributed", []):
                 problems.append(f"{m['number']} is said about {', '.join(m['said_about'])} but belongs to "
                                 f"{', '.join(m['belongs_to'])}")
+            if chk.get("size_words"):
+                problems.append(f"size judgements the findings do not make: {chk['size_words']}")
+            if chk.get("meta_talk"):
+                problems.append(f"talk about the data instead of the match: {chk['meta_talk']}")
             if chk.get("unsupported_terms"):
                 problems.append(f"claims about {chk['unsupported_terms']} that the findings do not support")
             st.error("Check failed: " + "; ".join(problems) + ". Treat those sentences with caution.")
