@@ -111,14 +111,15 @@ def _mentions(text: str, entities: list) -> set:
     return {e for e in entities if any(re.search(rf"(?<!\w){re.escape(f)}(?!\w)", text) for f in _name_forms(e))}
 
 
-def check_attribution(text: str, found: list, entities: list, ignore=frozenset()) -> list:
+def check_attribution(text: str, found: list, entities: list, ignore=frozenset(), team: str = None) -> list:
     """A number can exist in the data and still be pinned on the wrong team or player. For each sentence of
     the summary, every number taken from the findings must come from a finding about a team or player that the
     sentence names (a sentence that names nobody, such as 'His rating fell...', inherits the previous one's).
+    A finding that names nobody (such as 'The 10 regulars averaged...') is about the team.
     Returns the sentences that break this."""
     owners = {}                                   # number -> teams or players whose findings contain it
     for f in found:
-        who = _mentions(f, entities)
+        who = _mentions(f, entities) or ({team} if team else set())
         for n in _numbers_in(f):
             owners.setdefault(n, set()).update(who)
     problems, current = [], set()
@@ -147,7 +148,7 @@ def validate(text: str, result: dict, found: list) -> dict:
     players = result.get("players")
     if players is not None and "player" in getattr(players, "columns", []):
         entities += [p for p in players["player"].dropna().astype(str).unique() if p not in entities]
-    misattributed = check_attribution(text, found, entities, ignore)
+    misattributed = check_attribution(text, found, entities, ignore, team=meta.get("team"))
     allowed_words = {w.lower() for w in POSITION_WORDS.findall(" ".join(found))}
     unsupported = sorted({w.lower() for w in POSITION_WORDS.findall(text)} - allowed_words)
     return {"numbers_found": len(nums), "unverified": unverified, "misattributed": misattributed,
