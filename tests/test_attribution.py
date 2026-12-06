@@ -31,3 +31,12 @@ def test_accepts_numbers_with_the_right_owner_and_pronouns():
 def test_surname_alone_counts_as_the_player():
     text = "Yamal was quiet, but Raphinha's xG per shot fell from 0.45 to 0.05."
     assert narrative.check_attribution(text, FINDINGS, ENTITIES, IGNORE) == []
+
+
+def test_a_finding_that_names_nobody_belongs_to_the_team():
+    # The live app flagged 7.54 (the regulars' average rating) as a player's, because the regulars finding
+    # names no one and a player's finding happened to contain the same number.
+    found = FINDINGS + ["The 10 regulars averaged a rating of 6.82 in this match, against an average of 7.54 in the earlier matches.",
+                        "Pedri passed less: completed passes per 90 went from 7.54 before to 5.0."]
+    text = "Barcelona's ten regulars averaged a rating of 6.82, down from 7.54 in earlier matches."
+    assert narrative.check_attribution(text, found, ENTITIES, IGNORE, team="Barcelona") == []

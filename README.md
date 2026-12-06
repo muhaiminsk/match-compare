@@ -21,6 +21,12 @@ Barcelona vs Real Madrid (L 1-2), compared with Barcelona's 9 earlier La Liga ma
 
 The case is a regression test (`tests/test_attribution.py`) built from the real findings and summary.
 
+**Rerun in the live app.** With the new check, the same match's summary fails, and the check names what is wrong:
+
+![The new check flagging the misattributed numbers in the live app](docs/summary_check_live.png)
+
+It caught the four Raphinha numbers. It also raised one false alarm: 7.54, the team's average rating for its 10 regulars, which it pinned on a player whose finding happened to share the number. A finding that names nobody is about the team, so the check now treats it that way, and a test covers the case.
+
 ## Try it
 **Live app:** [samitontheball.streamlit.app](https://samitontheball.streamlit.app)
 
