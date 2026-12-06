@@ -330,11 +330,15 @@ if want_llm and os.environ["LLM_BACKEND"] != "none":
         if chk["numbers_found"] == 0:
             st.info("This summary contains no numbers, so there was nothing to check.")
         elif chk["passed"]:
-            st.success(f"Checked: all {chk['numbers_found']} numbers in this summary exist in the data below.")
+            st.success(f"Checked: all {chk['numbers_found']} numbers in this summary exist in the data below, "
+                       f"each attached to the right team or player.")
         else:
             problems = []
             if chk["unverified"]:
                 problems.append(f"numbers not in the data: {chk['unverified']}")
+            for m in chk.get("misattributed", []):
+                problems.append(f"{m['number']} is said about {', '.join(m['said_about'])} but belongs to "
+                                f"{', '.join(m['belongs_to'])}")
             if chk.get("unsupported_terms"):
                 problems.append(f"claims about {chk['unsupported_terms']} that the findings do not support")
             st.error("Check failed: " + "; ".join(problems) + ". Treat those sentences with caution.")

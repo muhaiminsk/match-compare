@@ -97,17 +97,61 @@ POSITION_WORDS = re.compile(r"\b(forwards?|strikers?|wingers?|midfield(?:ers?)?|
                             r"full-?backs?|centre-?backs?|center-?backs?|goalkeepers?|keepers?)\b", re.I)
 
 
+def _name_forms(name: str) -> set:
+    """A name and its last word (so 'Lamine Yamal' also matches 'Yamal')."""
+    name = str(name).strip()
+    forms = {name}
+    last = name.split()[-1] if name.split() else ""
+    if len(last) >= 3:
+        forms.add(last)
+    return forms
+
+
+def _mentions(text: str, entities: list) -> set:
+    return {e for e in entities if any(re.search(rf"(?<!\w){re.escape(f)}(?!\w)", text) for f in _name_forms(e))}
+
+
+def check_attribution(text: str, found: list, entities: list, ignore=frozenset()) -> list:
+    """A number can exist in the data and still be pinned on the wrong team or player. For each sentence of
+    the summary, every number taken from the findings must come from a finding about a team or player that the
+    sentence names (a sentence that names nobody, such as 'His rating fell...', inherits the previous one's).
+    Returns the sentences that break this."""
+    owners = {}                                   # number -> teams or players whose findings contain it
+    for f in found:
+        who = _mentions(f, entities)
+        for n in _numbers_in(f):
+            owners.setdefault(n, set()).update(who)
+    problems, current = [], set()
+    for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z])", text.strip()):
+        named = _mentions(sentence, entities)
+        current = named or current
+        for n in re.findall(r"\d+(?:\.\d+)?", sentence.replace(",", "")):
+            own = owners.get(n)
+            if n in ignore or not own or not current or own & current:
+                continue
+            problems.append({"number": n, "said_about": sorted(current), "belongs_to": sorted(own),
+                             "sentence": sentence})
+    return problems
+
+
 def validate(text: str, result: dict, found: list) -> dict:
-    """Two checks: every number exists in the data, and no position or line-of-the-team claim appears
-    unless the findings themselves talk about it."""
+    """Three checks: every number exists in the data; each number from the findings sits with the team or
+    player it belongs to; and no position or line-of-the-team claim appears unless the findings talk about it."""
     nums = re.findall(r"\d+(?:\.\d+)?", text.replace(",", ""))
     ok = allowed_numbers(result, found)
-    year = (result["meta"].get("date") or "")[:4]
-    unverified = [n for n in nums if n not in ok and n not in {year, "90", "60"}]
+    meta = result["meta"]
+    year = (meta.get("date") or "")[:4]
+    ignore = {year, "90", "60"}
+    unverified = [n for n in nums if n not in ok and n not in ignore]
+    entities = [e for e in (meta.get("team"), meta.get("opponent")) if e]
+    players = result.get("players")
+    if players is not None and "player" in getattr(players, "columns", []):
+        entities += [p for p in players["player"].dropna().astype(str).unique() if p not in entities]
+    misattributed = check_attribution(text, found, entities, ignore)
     allowed_words = {w.lower() for w in POSITION_WORDS.findall(" ".join(found))}
     unsupported = sorted({w.lower() for w in POSITION_WORDS.findall(text)} - allowed_words)
-    return {"numbers_found": len(nums), "unverified": unverified, "unsupported_terms": unsupported,
-            "passed": not unverified and not unsupported}
+    return {"numbers_found": len(nums), "unverified": unverified, "misattributed": misattributed,
+            "unsupported_terms": unsupported, "passed": not unverified and not unsupported and not misattributed}
 
 
 def _call(prompt: str) -> str:
