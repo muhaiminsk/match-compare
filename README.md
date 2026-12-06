@@ -6,6 +6,21 @@ Compare any football match with a team's other matches. See what changed at team
 
 *Example: Barcelona won all 9 of their earlier La Liga games, then created 68% less xG against Real Madrid. The full write-up is at [muhaiminsk.github.io/clasico-analysis](https://muhaiminsk.github.io/clasico-analysis/).*
 
+## Example output: the AI summary, and what its checks caught
+Barcelona vs Real Madrid (L 1-2), compared with Barcelona's 9 earlier La Liga matches. Rules in `matchreport/insights.py` produce the findings; a model on Groq only rewrites them as prose; `matchreport/narrative.py` then checks the prose.
+
+![The written summary in the app, with the original number check](docs/summary_example.png)
+
+**What the first check missed.** The original validator confirmed that all 66 numbers in this summary exist in the data, and it passed. But the second paragraph says *"Barcelona's shots per 90 were 6.28, more than double the 3.13 average, yet the xG per shot fell from 0.45 to 0.05"*. Those four numbers are Raphinha's, not the team's. Every number was real; it was attached to the wrong subject.
+
+**The fix: an attribution check.** Each number taken from the findings must now come from a finding about a team or player that the same sentence names (a sentence that names nobody, such as "His rating fell...", inherits the previous sentence's subject). On this summary it reports:
+
+```
+6.28, 3.13, 0.45, 0.05: said about Barcelona, but belong to Raphinha
+```
+
+The case is a regression test (`tests/test_attribution.py`) built from the real findings and summary.
+
 ## Try it
 **Live app:** [samitontheball.streamlit.app](https://samitontheball.streamlit.app)
 
@@ -47,7 +62,7 @@ A free Groq key comes from [console.groq.com](https://console.groq.com). The sum
 - **Finds the biggest changes** at team level (xG, passes, tackles, duels, dribbles, offsides) and at player level (per 90 minutes: shots, key passes, passes, dribbles, duels, ratings, and more).
 - **Judges players fairly.** Only statistics that matter for a player's position are considered (a forward is never judged on tackles), and a change must be big in absolute terms, not just in percent.
 - **Writes findings with rules, not a model.** `matchreport/insights.py` holds the rules, so the same match always gives the same findings.
-- **Checks the written summary.** A model only rewrites the findings as prose; a validator then confirms every number exists in the data and flags claims about positions the findings do not support.
+- **Checks the written summary.** A model only rewrites the findings as prose; a validator then confirms every number exists in the data, that each number sits with the team or player it belongs to, and flags claims about positions the findings do not support.
 
 ## Command line
 ```bash
@@ -80,7 +95,7 @@ The tests run against fake servers that copy the providers' response formats, so
 - One match is one match: the findings describe what changed, not why.
 - xG depends on the provider's model; two providers can disagree on the same match.
 - Players need 60+ minutes in the match and 90+ earlier minutes to get a usual value. Others still show this match's value.
-- The validator checks numbers and position words, not every sentence.
+- The validator checks numbers, who each number belongs to, and position words, not every claim. It recognizes a player by full name or surname, so a nickname it does not know is treated as naming nobody.
 - Players are matched within one source only; sources are not merged at player level.
 
 ## Deploy your own copy (free)
