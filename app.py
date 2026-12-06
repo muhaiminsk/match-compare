@@ -330,6 +330,10 @@ if want_llm and os.environ["LLM_BACKEND"] != "none":
         if chk["numbers_found"] == 0:
             st.info("This summary contains no numbers, so there was nothing to check.")
         elif chk["passed"]:
+            n_tries = len(nar.get("attempts", []))
+            if n_tries > 1:
+                st.caption(f"The first draft failed the check; corrected on attempt {n_tries} "
+                           "(the model was shown exactly what was wrong).")
             st.success(f"Checked: all {chk['numbers_found']} numbers in this summary exist in the data below, "
                        f"each attached to the right team or player.")
         else:
