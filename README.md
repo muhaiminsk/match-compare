@@ -27,6 +27,12 @@ The case is a regression test (`tests/test_attribution.py`) built from the real 
 
 It caught the four Raphinha numbers. It also raised one false alarm: 7.54, the team's average rating for its 10 regulars, which it pinned on a player whose finding happened to share the number. A finding that names nobody is about the team, so the check now treats it that way, and a test covers the case.
 
+**The model now fixes what fails.** When a check fails, the model gets the exact list of problems (for example, "6.28 is given to Barcelona, but in the findings it belongs to Raphinha") and rewrites, at most twice. On the same match, the third draft passed every check, with Raphinha's numbers under his name:
+
+![The corrected summary passing every check in the live app](docs/summary_corrected.png)
+
+The checks still cannot judge wording: this draft says the team "finished" 46% of duels where it means "won". They guard the numbers and who they belong to, not the prose.
+
 ## Try it
 **Live app:** [samitontheball.streamlit.app](https://samitontheball.streamlit.app)
 
