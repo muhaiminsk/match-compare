@@ -68,7 +68,7 @@ A free Groq key comes from [console.groq.com](https://console.groq.com). The sum
 - **Finds the biggest changes** at team level (xG, passes, tackles, duels, dribbles, offsides) and at player level (per 90 minutes: shots, key passes, passes, dribbles, duels, ratings, and more).
 - **Judges players fairly.** Only statistics that matter for a player's position are considered (a forward is never judged on tackles), and a change must be big in absolute terms, not just in percent.
 - **Writes findings with rules, not a model.** `matchreport/insights.py` holds the rules, so the same match always gives the same findings.
-- **Checks the written summary.** A model only rewrites the findings as prose; a validator then confirms every number exists in the data, that each number sits with the team or player it belongs to, and flags claims about positions the findings do not support.
+- **Checks the written summary, and has the model fix what fails.** A model only rewrites the findings as prose. A validator then confirms that every number exists in the data (including numbers written as words), that each number sits with the team or player it belongs to, and that the prose makes no claims the findings do not: no positions they do not mention, no size judgements such as "slightly" or "sharply", and no talk about the data or instructions. If any check fails, the model gets the exact list of problems and rewrites (at most twice); the app says when a draft was corrected, and a summary that still fails is shown with its errors.
 
 ## Command line
 ```bash
@@ -101,7 +101,7 @@ The tests run against fake servers that copy the providers' response formats, so
 - One match is one match: the findings describe what changed, not why.
 - xG depends on the provider's model; two providers can disagree on the same match.
 - Players need 60+ minutes in the match and 90+ earlier minutes to get a usual value. Others still show this match's value.
-- The validator checks numbers, who each number belongs to, and position words, not every claim. It recognizes a player by full name or surname, so a nickname it does not know is treated as naming nobody.
+- The validator checks numbers, who each number belongs to, position words, size words and talk about the data, not every claim: a sentence can pass every check and still overstate what the numbers mean. It recognizes a player by full name or surname, so a nickname it does not know is treated as naming nobody.
 - Players are matched within one source only; sources are not merged at player level.
 
 ## Deploy your own copy (free)
