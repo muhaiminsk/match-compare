@@ -50,7 +50,9 @@ def build_prompt(result: dict) -> tuple:
     has_players = bool(insights.player_findings(result))
     if has_players:
         task = ("Write 3 paragraphs, about 200 words in total. Paragraph 1: the team-level picture. "
-                "Paragraph 2: shots, volume versus quality. Paragraph 3: the players named in the findings. "
+                "Paragraph 2: shots, volume versus quality, using only team-level shot findings; if the findings give shot "
+                "numbers only for a player, discuss them under that player's name in paragraph 3, never as the team's. "
+                "Paragraph 3: the players named in the findings. "
                 "Start with the most important point, not with the score.")
         if meta.get("mode") == "periods":
             task = ("Write 3 paragraphs, about 220 words in total. Paragraph 1: results and the team-level picture. "
@@ -191,12 +193,34 @@ def _call(prompt: str) -> str:
     raise RuntimeError(f"Unknown LLM_BACKEND '{BACKEND}'")
 
 
+MAX_CORRECTIONS = 2
+
+
+def _problems(check: dict) -> list:
+    out = [f"The number {n} does not appear in the findings or data; remove it." for n in check["unverified"]]
+    out += [f"In the sentence \"{m['sentence']}\", {m['number']} is given to {', '.join(m['said_about'])}, but in the "
+            f"findings it belongs to {', '.join(m['belongs_to'])}. Attach it to the right subject or remove it."
+            for m in check.get("misattributed", [])]
+    out += [f"Remove the claim about {w}: the findings do not mention it." for w in check.get("unsupported_terms", [])]
+    return out
+
+
 def write(result: dict) -> dict:
+    """Write the summary, check it, and if the check fails, show the model exactly what failed and ask for a
+    corrected version (at most MAX_CORRECTIONS times). Every attempt and its check are kept."""
     prompt, found = build_prompt(result)
     if BACKEND in ("none", "stub"):
-        return {"prompt": prompt, "text": "", "check": None, "findings": found}
-    text = _call(prompt)
-    if not text.strip():
-        raise RuntimeError(f"The model ({model_name()}) returned an empty reply.")
-    check = validate(text, result, found)
-    return {"prompt": prompt, "text": text, "check": check, "findings": found}
+        return {"prompt": prompt, "text": "", "check": None, "findings": found, "attempts": []}
+    attempts, request = [], prompt
+    for _ in range(MAX_CORRECTIONS + 1):
+        text = _call(request)
+        if not text.strip():
+            raise RuntimeError(f"The model ({model_name()}) returned an empty reply.")
+        check = validate(text, result, found)
+        attempts.append({"text": text, "check": check})
+        if check["passed"]:
+            break
+        fixes = "\n".join(f"- {p}" for p in _problems(check))
+        request = (f"{prompt}\n\nYour previous version:\n{text}\n\nAn automatic check found these problems:\n{fixes}\n\n"
+                   "Rewrite the summary fixing only these problems. Keep everything else the same.")
+    return {"prompt": prompt, "text": text, "check": check, "findings": found, "attempts": attempts}

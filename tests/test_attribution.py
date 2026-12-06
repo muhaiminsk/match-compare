@@ -40,3 +40,31 @@ def test_a_finding_that_names_nobody_belongs_to_the_team():
                         "Pedri passed less: completed passes per 90 went from 7.54 before to 5.0."]
     text = "Barcelona's ten regulars averaged a rating of 6.82, down from 7.54 in earlier matches."
     assert narrative.check_attribution(text, found, ENTITIES, IGNORE, team="Barcelona") == []
+
+
+def test_a_failed_summary_is_sent_back_with_its_errors(monkeypatch):
+    prompts = []
+    drafts = iter(["Barcelona's shots per 90 were 6.28.", "Raphinha's shots per 90 were 6.28."])
+    monkeypatch.setattr(narrative, "BACKEND", "openai")
+    monkeypatch.setattr(narrative, "build_prompt", lambda r: ("PROMPT", FINDINGS))
+    monkeypatch.setattr(narrative, "_call", lambda p: (prompts.append(p), next(drafts))[1])
+    monkeypatch.setattr(narrative, "validate", lambda text, r, f: {
+        "numbers_found": 1, "unverified": [], "unsupported_terms": [],
+        "misattributed": narrative.check_attribution(text, FINDINGS, ENTITIES, IGNORE, team="Barcelona"),
+        "passed": not narrative.check_attribution(text, FINDINGS, ENTITIES, IGNORE, team="Barcelona")})
+    out = narrative.write({})
+    assert out["text"] == "Raphinha's shots per 90 were 6.28." and out["check"]["passed"]
+    assert len(out["attempts"]) == 2 and "belongs to Raphinha" in prompts[1]
+
+
+def test_corrections_stop_after_the_limit(monkeypatch):
+    calls = []
+    monkeypatch.setattr(narrative, "BACKEND", "openai")
+    monkeypatch.setattr(narrative, "build_prompt", lambda r: ("PROMPT", FINDINGS))
+    monkeypatch.setattr(narrative, "_call", lambda p: (calls.append(p), "Barcelona's shots per 90 were 6.28.")[1])
+    monkeypatch.setattr(narrative, "validate", lambda text, r, f: {
+        "numbers_found": 1, "unverified": [], "unsupported_terms": [],
+        "misattributed": [{"number": "6.28", "said_about": ["Barcelona"], "belongs_to": ["Raphinha"], "sentence": text}],
+        "passed": False})
+    out = narrative.write({})
+    assert len(calls) == narrative.MAX_CORRECTIONS + 1 and not out["check"]["passed"]
